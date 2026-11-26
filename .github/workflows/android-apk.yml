@@ -1,0 +1,71 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies & verify
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Build web assets & sync Capacitor Android
+        run: npm run cap:sync
+
+      - name: Build R8-shrunk Release APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleRelease
+
+      - name: Align & sign APK for direct phone installation
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          keytool -genkeypair -v \
+            -keystore /tmp/guzheng-release.keystore \
+            -alias guzheng \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=GuzhengBuddy, OU=Family, O=GuzhengBuddy, C=CN"
+
+          "$BUILD_TOOLS/zipalign" -p -f 4 \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            /tmp/guzheng-buddy-aligned.apk
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks /tmp/guzheng-release.keystore \
+            --ks-key-alias guzheng \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out guzheng-buddy-release.apk \
+            /tmp/guzheng-buddy-aligned.apk
+
+          ls -lh guzheng-buddy-release.apk
+
+      - name: Upload installable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: guzheng-buddy-android-apk
+          path: guzheng-buddy-release.apk
