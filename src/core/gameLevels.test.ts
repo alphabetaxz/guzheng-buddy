@@ -96,4 +96,16 @@ describe('GameSession', () => {
       completed: false,
     });
   });
+
+  it('supports skipping a stuck note without awarding false stars and includes song levels', () => {
+    const twinkle = getGameLevelById('song-twinkle-star');
+    expect(twinkle).toBeDefined();
+    expect(twinkle!.steps.length).toBeGreaterThanOrEqual(7);
+
+    const session = new GameSession(twinkle!);
+    const skipRes = session.skipCurrentStep();
+    expect(skipRes.matched).toBe(true);
+    expect(skipRes.starsEarned).toBe(0);
+    expect(session.getState().stepIndex).toBe(1);
+  });
 });

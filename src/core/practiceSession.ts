@@ -62,6 +62,10 @@ export class PracticeSession {
     });
   }
 
+  updateMatcherOptions(options: Partial<Omit<PitchMatcherOptions, 'targetStringNum'>>): void {
+    this.matcher.updateOptions(options);
+  }
+
   private getCurrentSegment(): CourseSegment | null {
     return this.course.segments[this.segmentIndex] ?? null;
   }

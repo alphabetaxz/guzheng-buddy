@@ -75,7 +75,7 @@ export function ParentLockButton({
       onPointerLeave={() => stopHold(false)}
       onPointerCancel={() => stopHold(false)}
       aria-label="家长锁（长按2秒进入）"
-      class="relative w-12 h-12 rounded-full bg-white/85 hover:bg-white shadow border border-amber-200/80 flex items-center justify-center text-lg active:scale-95 transition select-none"
+      class="relative w-10 h-10 rounded-full surface-pill border border-amber-200/90 flex items-center justify-center text-base active:scale-95 transition select-none"
     >
       {holding && (
         <svg class="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 44 44">

@@ -1,30 +1,53 @@
 @import "tailwindcss";
 
+:root {
+  --paper-bg: #fcf7ee;
+  --paper-warm: #f6ead7;
+  --ink-primary: #2d2118;
+  --ink-muted: #6e5846;
+  --jade-primary: #0f9d75;
+  --jade-deep: #0a7859;
+  --vermilion: #de5644;
+  --gold-accent: #e59a1c;
+}
+
 @keyframes stringPluck {
   0%, 100% { transform: translateY(0); }
-  20% { transform: translateY(-3.5px); }
-  40% { transform: translateY(3.5px); }
-  60% { transform: translateY(-2px); }
-  80% { transform: translateY(1.5px); }
+  18% { transform: translateY(-3.5px); }
+  36% { transform: translateY(3.5px); }
+  55% { transform: translateY(-2px); }
+  75% { transform: translateY(1.2px); }
 }
 
-@keyframes floatCard {
+@keyframes floatSoft {
   0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-5px); }
+  50% { transform: translateY(-4px); }
 }
 
-@keyframes pulseGlow {
+@keyframes pulseTarget {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65), 0 8px 20px -4px rgba(245, 158, 11, 0.45);
+    box-shadow: 0 0 0 0 rgba(229, 154, 28, 0.5), 0 6px 16px -4px rgba(140, 82, 20, 0.22);
   }
   50% {
-    box-shadow: 0 0 0 8px rgba(251, 191, 36, 0), 0 12px 24px -4px rgba(245, 158, 11, 0.65);
+    box-shadow: 0 0 0 7px rgba(229, 154, 28, 0), 0 8px 20px -4px rgba(140, 82, 20, 0.34);
   }
 }
 
 @keyframes rippleOut {
-  0% { transform: scale(0.4); opacity: 0.95; }
-  100% { transform: scale(2.4); opacity: 0; }
+  0% { transform: scale(0.45); opacity: 0.92; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+
+@keyframes gentleShake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-6px); }
+  48% { transform: translateX(6px); }
+  74% { transform: translateX(-3px); }
+}
+
+@keyframes popIn {
+  0% { transform: scale(0.92); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 .pluck-anim {
@@ -32,39 +55,86 @@
 }
 
 .float-slow {
-  animation: floatCard 2.6s ease-in-out infinite;
+  animation: floatSoft 2.8s ease-in-out infinite;
 }
 
 .glow-target {
-  animation: pulseGlow 1.6s infinite;
+  animation: pulseTarget 1.7s ease-in-out infinite;
 }
 
 .ripple-ring {
   animation: rippleOut 0.55s ease-out forwards;
 }
 
+.shake-gentle {
+  animation: gentleShake 0.36s ease-in-out;
+}
+
+.pop-in {
+  animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.safe-shell {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+.paper-stage {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 250, 238, 0.96) 0%, transparent 48%),
+    radial-gradient(circle at 86% 88%, rgba(209, 250, 229, 0.55) 0%, transparent 52%),
+    linear-gradient(180deg, #fcf7ee 0%, #f7ebd7 100%);
+}
+
 .guzheng-wood {
   background:
     repeating-linear-gradient(
-      3deg,
-      rgba(42, 20, 9, 0.08) 0px,
-      rgba(42, 20, 9, 0.08) 2px,
+      2.5deg,
+      rgba(48, 22, 9, 0.085) 0px,
+      rgba(48, 22, 9, 0.085) 2px,
       transparent 2px,
-      transparent 9px
+      transparent 10px
     ),
-    linear-gradient(180deg, #7A4B2A 0%, #965D36 28%, #834F2C 68%, #63391E 100%);
-  box-shadow: inset 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 -6px 16px rgba(0, 0, 0, 0.45);
+    linear-gradient(180deg, #7f4e2d 0%, #9b6239 28%, #87522f 68%, #673b1f 100%);
+  box-shadow:
+    inset 0 8px 20px rgba(24, 10, 4, 0.45),
+    inset 0 -8px 18px rgba(24, 10, 4, 0.42),
+    0 10px 24px -8px rgba(68, 35, 14, 0.35);
 }
 
 .rosewood-frame {
-  background: linear-gradient(180deg, #3A1C0E 0%, #241007 50%, #3A1C0E 100%);
+  background: linear-gradient(180deg, #432010 0%, #2a1208 50%, #432010 100%);
 }
 
 .clay-card {
   box-shadow:
-    0 10px 20px -5px rgba(120, 70, 30, 0.15),
-    inset 0 2px 4px rgba(255, 255, 255, 0.9),
-    inset 0 -4px 6px rgba(0, 0, 0, 0.06);
+    0 8px 18px -6px rgba(102, 62, 28, 0.16),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.92),
+    inset 0 -3px 5px rgba(92, 56, 24, 0.06);
+}
+
+.surface-pill {
+  background: rgba(255, 253, 249, 0.94);
+  box-shadow:
+    0 4px 12px -4px rgba(96, 58, 24, 0.14),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+
+/* Subtle custom scrollbar for 21-string overview and modals */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(180, 125, 72, 0.45);
+  border-radius: 999px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 html,
@@ -75,6 +145,10 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  font-family:
+    "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Hiragino Sans GB",
+    "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  color: var(--ink-primary);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }

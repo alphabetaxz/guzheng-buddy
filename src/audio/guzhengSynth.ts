@@ -17,6 +17,7 @@ export interface AudioContextLike {
 export interface GuzhengSynthOptions {
   createAudioContext?: () => AudioContextLike;
   useKarplusStrong?: boolean;
+  onAudioOutput?: (durationMs: number) => void;
 }
 
 function defaultCreateAudioContext(): AudioContextLike {
@@ -42,10 +43,20 @@ export class GuzhengSynth {
   private muted = false;
   private readonly createAudioContext: () => AudioContextLike;
   private readonly useKarplusStrong: boolean;
+  private onAudioOutput?: (durationMs: number) => void;
 
   constructor(options?: GuzhengSynthOptions) {
     this.createAudioContext = options?.createAudioContext ?? defaultCreateAudioContext;
     this.useKarplusStrong = options?.useKarplusStrong ?? true;
+    this.onAudioOutput = options?.onAudioOutput;
+  }
+
+  setAudioOutputListener(listener?: (durationMs: number) => void): void {
+    this.onAudioOutput = listener;
+  }
+
+  private notifyOutput(durationMs: number): void {
+    this.onAudioOutput?.(durationMs);
   }
 
   private getContext(): AudioContextLike {
@@ -85,6 +96,7 @@ export class GuzhengSynth {
     const ctx = this.getContext();
     const startTime = ctx.currentTime + Math.max(0, delaySec);
     const durationSec = Math.max(0.25, 1.45 * durationScale);
+    this.notifyOutput(Math.min(1100, Math.round((Math.max(0, delaySec) + durationSec * 0.65) * 1000)));
 
     if (this.useKarplusStrong) {
       const damping = frequency < 220 ? 0.9975 : frequency > 600 ? 0.9935 : 0.996;
@@ -143,6 +155,7 @@ export class GuzhengSynth {
 
   playWoodblock(isStrongBeat: boolean): void {
     if (this.muted) return;
+    this.notifyOutput(140);
     const ctx = this.getContext();
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -162,6 +175,7 @@ export class GuzhengSynth {
 
   playStarChime(): void {
     if (this.muted) return;
+    this.notifyOutput(380);
     const ctx = this.getContext();
     const now = ctx.currentTime;
     const notes = [880, 1174.66];
@@ -184,6 +198,7 @@ export class GuzhengSynth {
 
   playEncourageMeow(): void {
     if (this.muted) return;
+    this.notifyOutput(320);
     const ctx = this.getContext();
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -212,6 +227,7 @@ export class GuzhengSynth {
 
   playGentleRetry(): void {
     if (this.muted) return;
+    this.notifyOutput(260);
     const ctx = this.getContext();
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();

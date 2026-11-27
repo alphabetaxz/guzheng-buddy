@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { GuzhengSynth } from '../audio/guzhengSynth';
-import type { DualChannelPitchInput, MicInputStatus } from '../audio/pitchInput';
+import {
+  getMicPresetParams,
+  type DualChannelPitchInput,
+  type MicInputStatus,
+  type MicSensitivityPreset,
+} from '../audio/pitchInput';
 import type { VoicePrompter } from '../audio/voicePrompter';
 import { GuzhengBoard } from '../components/GuzhengBoard';
+import { MicStatusBar } from '../components/MicStatusBar';
 import { ParticleFireworks } from '../components/ParticleFireworks';
 import type { LessonCoursePack } from '../core/coursePack';
 import {
   FINGERING_META,
   GUZHENG_21_STRINGS,
   getGuzhengString,
+  getStringDirectionHint,
   type GuzhengString,
 } from '../core/guzhengTuning';
 import {
@@ -23,6 +30,8 @@ export interface TeacherPracticeScreenProps {
   synth: GuzhengSynth;
   prompter: VoicePrompter;
   pitchInput: DualChannelPitchInput;
+  micPreset: MicSensitivityPreset;
+  onChangeMicPreset: (preset: MicSensitivityPreset) => void;
   onAttachVideoUrl: (url: string) => void;
   onBack: () => void;
   onEarnStars: (stars: number) => void;
@@ -34,12 +43,25 @@ export function TeacherPracticeScreen({
   synth,
   prompter,
   pitchInput,
+  micPreset,
+  onChangeMicPreset,
   onAttachVideoUrl,
   onBack,
   onEarnStars,
 }: TeacherPracticeScreenProps) {
   const [mode, setMode] = useState<PracticeMode>('watch_then_play');
-  const sessionRef = useRef<PracticeSession>(new PracticeSession(coursePack, { mode }));
+  const presetParams = getMicPresetParams(micPreset);
+  const sessionRef = useRef<PracticeSession>(
+    new PracticeSession(coursePack, {
+      mode,
+      matcherOptions: {
+        minRms: presetParams.minRms,
+        minClarity: presetParams.minClarity,
+        toleranceCents: presetParams.toleranceCents,
+        requiredConsecutiveFrames: presetParams.requiredConsecutiveFrames,
+      },
+    }),
+  );
   const [state, setState] = useState<PracticeSessionState>(() => sessionRef.current.getState());
 
   const [slowSpeed, setSlowSpeed] = useState(true);
@@ -54,10 +76,14 @@ export function TeacherPracticeScreen({
   const [fireworkKey, setFireworkKey] = useState(0);
   const [fireworkIntensity, setFireworkIntensity] = useState<'normal' | 'celebration'>('normal');
   const [micStatus, setMicStatus] = useState<MicInputStatus>(() => pitchInput.getStatus());
+  const [micLevel, setMicLevel] = useState(0);
+  const [isBlanked, setIsBlanked] = useState(false);
+  const [heardWrongString, setHeardWrongString] = useState<GuzhengString | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const demoTimersRef = useRef<number[]>([]);
+  const wrongHintTimerRef = useRef<number | null>(null);
 
   const effectiveVideoUrl = overrideVideoUrl ?? coursePack.videoUrl;
   const hasRealVideo = useMemo(() => {
@@ -70,10 +96,9 @@ export function TeacherPracticeScreen({
     );
   }, [effectiveVideoUrl, videoFailed]);
 
-  // Compute aligned string range covering all steps in the lesson (at least 7..13)
   const stringRange = useMemo<[number, number]>(() => {
     let min = 7;
-    let max = 13;
+    let max = 12;
     for (const seg of coursePack.segments) {
       for (const st of seg.steps) {
         if (st.stringNum < min) min = st.stringNum;
@@ -98,24 +123,62 @@ export function TeacherPracticeScreen({
     demoTimersRef.current = [];
   };
 
-  // Re-initialize session when coursePack changes
+  const clearWrongHint = () => {
+    if (wrongHintTimerRef.current !== null) {
+      window.clearTimeout(wrongHintTimerRef.current);
+      wrongHintTimerRef.current = null;
+    }
+    setHeardWrongString(null);
+  };
+
+  const showWrongHint = (detected: GuzhengString) => {
+    setHeardWrongString(detected);
+    if (wrongHintTimerRef.current !== null) {
+      window.clearTimeout(wrongHintTimerRef.current);
+    }
+    wrongHintTimerRef.current = window.setTimeout(() => {
+      setHeardWrongString(null);
+      wrongHintTimerRef.current = null;
+    }, 1800);
+  };
+
+  useEffect(() => {
+    const p = getMicPresetParams(micPreset);
+    sessionRef.current.updateMatcherOptions({
+      minRms: p.minRms,
+      minClarity: p.minClarity,
+      toleranceCents: p.toleranceCents,
+      requiredConsecutiveFrames: p.requiredConsecutiveFrames,
+    });
+  }, [micPreset]);
+
   useEffect(() => {
     clearDemoTimers();
-    sessionRef.current = new PracticeSession(coursePack, { mode });
+    const p = getMicPresetParams(micPreset);
+    sessionRef.current = new PracticeSession(coursePack, {
+      mode,
+      matcherOptions: {
+        minRms: p.minRms,
+        minClarity: p.minClarity,
+        toleranceCents: p.toleranceCents,
+        requiredConsecutiveFrames: p.requiredConsecutiveFrames,
+      },
+    });
     setState(sessionRef.current.getState());
     setVideoFailed(false);
     setDemoStepIdx(null);
+    clearWrongHint();
   }, [coursePack]);
 
-  // Cleanup mic & timers on unmount
   useEffect(() => {
     return () => {
       clearDemoTimers();
+      clearWrongHint();
+      prompter.stop();
       void pitchInput.stopMicrophone();
     };
   }, []);
 
-  // Sync video playbackRate whenever slowSpeed changes
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -123,20 +186,26 @@ export function TeacherPracticeScreen({
     (video as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
   }, [slowSpeed, hasRealVideo]);
 
-  // Subscribe to microphone frames
   useEffect(() => {
     const unsub = pitchInput.subscribe((frame) => {
+      setMicLevel(frame.level ?? 0);
+      setIsBlanked(Boolean(frame.blanked));
+
       const session = sessionRef.current;
       const before = session.getState();
-      if (before.phase !== 'follow') return;
+      if (before.phase !== 'follow' || frame.blanked) return;
 
       const res = session.processPitchFrame(frame);
+      if (res.matchResult?.detectedString && res.matchResult.status === 'wrong_string') {
+        showWrongHint(res.matchResult.detectedString);
+      }
       if (res.stepCompleted) {
         const hitNum = before.currentStep?.stringNum ?? null;
         if (hitNum !== null) {
           setPluckedNum(hitNum);
           setPluckNonce((n) => n + 1);
         }
+        clearWrongHint();
         handleStepAdvanced(res.segmentCompleted, res.courseCompleted);
       }
     });
@@ -161,7 +230,7 @@ export function TeacherPracticeScreen({
     synth.playStarChime();
 
     if (segmentCompleted && nextState.currentSegment) {
-      setTimeout(() => {
+      window.setTimeout(() => {
         prompter.speak(nextState.currentSegment!.promptVoiceText);
         if (nextState.phase === 'demo') {
           playCurrentSegmentDemo();
@@ -177,8 +246,6 @@ export function TeacherPracticeScreen({
     const seg = curState.currentSegment;
     if (!seg) return;
 
-    prompter.speak(seg.promptVoiceText);
-
     if (hasRealVideo && videoRef.current) {
       const video = videoRef.current;
       video.currentTime = seg.videoStartSec;
@@ -187,14 +254,13 @@ export function TeacherPracticeScreen({
       return;
     }
 
-    // Built-in animated overhead guzheng demo playback synced at 0.6x / 1.0x
-    const intervalMs = slowSpeed ? 560 : 340;
+    const intervalMs = slowSpeed ? 620 : 380;
     setVideoPlaying(true);
 
     seg.steps.forEach((step, idx) => {
       const t = window.setTimeout(() => {
         setDemoStepIdx(idx);
-        synth.playString(step.stringNum, slowSpeed ? 1.1 : 0.85);
+        synth.playString(step.stringNum, slowSpeed ? 1.05 : 0.8);
       }, idx * intervalMs);
       demoTimersRef.current.push(t);
     });
@@ -205,11 +271,11 @@ export function TeacherPracticeScreen({
       if (sessionRef.current.getState().phase === 'demo') {
         sessionRef.current.completeDemo();
         setState(sessionRef.current.getState());
-        prompter.speak('轮到宝贝啦！');
+        prompter.speak('轮到宝贝弹啦！');
       } else if (abLoop && mode === 'play_along') {
         playCurrentSegmentDemo();
       }
-    }, seg.steps.length * intervalMs + 260);
+    }, seg.steps.length * intervalMs + 280);
     demoTimersRef.current.push(endTimer);
   };
 
@@ -225,7 +291,7 @@ export function TeacherPracticeScreen({
         setVideoPlaying(false);
         sessionRef.current.completeDemo();
         setState(sessionRef.current.getState());
-        prompter.speak('轮到宝贝啦！');
+        prompter.speak('轮到宝贝弹啦！');
       } else if (abLoop) {
         video.currentTime = seg.videoStartSec;
         void video.play().catch(() => {});
@@ -262,20 +328,31 @@ export function TeacherPracticeScreen({
     }
   };
 
+  const enterFollowImmediately = () => {
+    void synth.unlock();
+    clearDemoTimers();
+    setVideoPlaying(false);
+    setDemoStepIdx(null);
+    if (videoRef.current) {
+      videoRef.current.pause();
+    }
+    sessionRef.current.completeDemo();
+    setState(sessionRef.current.getState());
+    prompter.speak('轮到宝贝弹啦！');
+  };
+
   const handleSwitchMode = (nextMode: PracticeMode) => {
     clearDemoTimers();
+    setVideoPlaying(false);
+    setDemoStepIdx(null);
     setMode(nextMode);
     sessionRef.current.setMode(nextMode);
     setState(sessionRef.current.getState());
-    if (nextMode === 'play_along') {
-      prompter.speak('边看边弹模式，一起弹吧！');
-    } else {
-      prompter.speak('先看老师示范，再轮到宝贝哦！');
-    }
   };
 
   const handleReset = () => {
     clearDemoTimers();
+    clearWrongHint();
     setVideoPlaying(false);
     setDemoStepIdx(null);
     sessionRef.current.reset();
@@ -293,16 +370,22 @@ export function TeacherPracticeScreen({
       handleReset();
       return;
     }
+    // If child taps directly on the board while demo is idle, enter follow mode gracefully instead of blocking them!
     if (cur.phase === 'demo') {
-      prompter.speak('先看老师示范一遍哦');
-      return;
+      if (!videoPlaying) {
+        sessionRef.current.completeDemo();
+        setState(sessionRef.current.getState());
+      } else {
+        return;
+      }
     }
 
     const res = sessionRef.current.submitStringHit(str.num);
     if (res.stepCompleted) {
+      clearWrongHint();
       handleStepAdvanced(res.segmentCompleted, res.courseCompleted);
     } else {
-      prompter.speak(str.animalName);
+      showWrongHint(str);
     }
   };
 
@@ -320,12 +403,14 @@ export function TeacherPracticeScreen({
     if (micStatus === 'listening') {
       await pitchInput.stopMicrophone();
       setMicStatus(pitchInput.getStatus());
+      setMicLevel(0);
       return;
     }
     try {
+      setMicStatus('starting');
       await pitchInput.startMicrophone();
       setMicStatus(pitchInput.getStatus());
-      prompter.speak('打开小耳朵啦！');
+      prompter.speak('真琴收音已开启！');
     } catch {
       setMicStatus('error');
     }
@@ -345,41 +430,44 @@ export function TeacherPracticeScreen({
       : (activeStep?.finger ?? 'tuo');
 
   return (
-    <div class="w-full h-full flex flex-col justify-between p-2.5 bg-gradient-to-b from-[#FFFDF9] to-[#F5E6C8] relative overflow-hidden">
+    <div class="w-full h-full flex flex-col justify-between safe-shell paper-stage relative overflow-hidden gap-1.5">
       <ParticleFireworks burstKey={fireworkKey} intensity={fireworkIntensity} />
 
-      {/* Top HUD Bar */}
-      <div class="flex items-center justify-between gap-2 px-1 relative z-10">
-        <div class="flex items-center gap-1.5">
+      {/* Top Bar */}
+      <header class="flex items-center justify-between gap-2 relative z-10">
+        <div class="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={() => {
               clearDemoTimers();
+              clearWrongHint();
+              prompter.stop();
               void pitchInput.stopMicrophone();
               onBack();
             }}
             aria-label="返回首页"
-            class="clay-card w-11 h-11 rounded-full bg-white border-2 border-amber-200 flex items-center justify-center text-xl active:scale-90 transition"
+            class="surface-pill shrink-0 w-10 h-10 rounded-full border border-amber-200 flex items-center justify-center text-lg active:scale-90 transition"
           >
             🏠
           </button>
 
-          {/* Dual Mode Switch: Watch-then-Play vs Play-Along */}
+          <div class="surface-pill px-3 h-10 rounded-full border border-indigo-200 flex items-center gap-1.5 min-w-0">
+            <span class="text-xs font-black text-indigo-800 truncate">{coursePack.title}</span>
+            <span class="text-[10px] font-black bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-full shrink-0">
+              第 {state.segmentIndex + 1}/{state.totalSegments} 句
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={() =>
               handleSwitchMode(mode === 'watch_then_play' ? 'play_along' : 'watch_then_play')
             }
-            aria-label="切换跟练模式"
-            class="clay-card px-3 h-10 rounded-full bg-white border-2 border-purple-200 text-xs font-black text-purple-700 flex items-center gap-1 active:scale-95 transition"
+            class="surface-pill shrink-0 px-3 h-10 rounded-full border border-indigo-200 text-xs font-black text-stone-700 flex items-center gap-1 active:scale-95 transition"
           >
-            <span>{mode === 'watch_then_play' ? '👀' : '🎵'}</span>
-            <span class="hidden sm:inline">
-              {mode === 'watch_then_play' ? '先看后弹' : '边看边弹'}
-            </span>
+            <span>{mode === 'watch_then_play' ? '👀 先看后弹' : '🎵 边看边弹'}</span>
           </button>
 
-          {/* Quick Local MP4 Loader */}
           <input
             ref={fileInputRef}
             type="file"
@@ -390,84 +478,79 @@ export function TeacherPracticeScreen({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            aria-label="加载老师本地视频"
-            class="clay-card w-10 h-10 rounded-full bg-white border-2 border-amber-200 flex items-center justify-center text-lg active:scale-90 transition"
+            aria-label="导入老师视频"
+            title="从手机相册导入老师示范视频"
+            class="surface-pill shrink-0 px-2.5 h-10 rounded-full border border-amber-200 flex items-center gap-1 text-xs font-black text-stone-700 active:scale-95 transition"
           >
-            📂
+            <span>📂</span>
+            <span class="hidden lg:inline">换视频</span>
           </button>
         </div>
 
-        {/* Center Step Bubbles for Current Segment */}
-        <div class="flex items-center gap-2">
-          <span class="hidden sm:inline-flex px-2.5 py-1 rounded-full bg-amber-100 border border-amber-300 text-xs font-black text-amber-800">
-            {state.segmentIndex + 1}/{state.totalSegments}
-          </span>
-          <div class="flex items-center gap-2">
-            {(activeSeg?.steps ?? []).map((st, idx) => {
-              const done = state.phase === 'completed' || idx < state.stepIndex;
-              const active = state.phase === 'follow' && idx === state.stepIndex;
-              const strInfo = getGuzhengString(st.stringNum);
-              const fingerInfo = FINGERING_META[st.finger];
-              return (
-                <div
-                  key={`${activeSeg?.id}-${idx}`}
-                  class={[
-                    'clay-card px-2.5 h-10 rounded-2xl flex items-center justify-center gap-0.5 text-base sm:text-lg border-2 transition-all',
-                    done
-                      ? 'bg-emerald-100 border-emerald-400'
-                      : active
-                        ? 'bg-gradient-to-b from-amber-100 to-amber-300 border-amber-500 scale-110 glow-target'
-                        : 'bg-white/75 border-stone-200 opacity-60',
-                  ].join(' ')}
-                >
-                  {done ? '🌟' : `${strInfo?.animalEmoji ?? '🎵'}${fingerInfo.emoji}`}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Right Controls + Phase 2 Hand-Pose PiP Reserved Slot */}
-        <div class="flex items-center gap-1.5">
-          {/* Phase 2 Camera PiP Mount Reservation */}
-          <div
-            data-pip-mount="hand-pose-phase2"
-            aria-hidden="true"
-            class="hidden lg:flex w-12 h-10 rounded-xl border border-dashed border-amber-400/60 bg-white/40 items-center justify-center text-xs text-stone-400"
-            title="Phase 2 手型识别画中画预留位"
-          >
-            📷
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void toggleMic()}
-            aria-label={micStatus === 'listening' ? '关闭麦克风' : '开启麦克风'}
-            class={[
-              'clay-card w-11 h-11 rounded-full border-2 flex items-center justify-center text-lg active:scale-90 transition',
-              micStatus === 'listening'
-                ? 'bg-emerald-500 text-white border-emerald-200 animate-pulse'
-                : 'bg-white border-amber-200 text-stone-700',
-            ].join(' ')}
-          >
-            {micStatus === 'listening' ? '🎙️' : '🎤'}
-          </button>
+        {/* Right Controls */}
+        <div class="flex items-center gap-1.5 shrink-0">
+          <MicStatusBar
+            micStatus={micStatus}
+            micLevel={micLevel}
+            isBlanked={isBlanked}
+            micPreset={micPreset}
+            onToggleMic={() => void toggleMic()}
+            onChangePreset={onChangeMicPreset}
+          />
 
           <button
             type="button"
             onClick={handleReset}
             aria-label="重新开始"
-            class="clay-card w-11 h-11 rounded-full bg-white border-2 border-amber-200 flex items-center justify-center text-lg active:scale-90 transition"
+            class="surface-pill w-10 h-10 rounded-full border border-amber-200 flex items-center justify-center text-base active:scale-90 transition"
           >
             🔄
           </button>
         </div>
+      </header>
+
+      {/* Step Sequence Strip + Directional Hint */}
+      <div class="relative z-10 flex items-center justify-between gap-2 surface-pill rounded-2xl px-3 py-1 border border-amber-200/90">
+        <div class="flex items-center gap-1.5 overflow-x-auto thin-scroll">
+          {(activeSeg?.steps ?? []).map((st, idx) => {
+            const done = state.phase === 'completed' || idx < state.stepIndex;
+            const active =
+              (state.phase === 'follow' && idx === state.stepIndex) ||
+              (state.phase === 'demo' && idx === demoStepIdx);
+            const strInfo = getGuzhengString(st.stringNum);
+            const fingerInfo = FINGERING_META[st.finger];
+            return (
+              <div
+                key={`${activeSeg?.id}-${idx}`}
+                class={[
+                  'shrink-0 px-2.5 h-8 rounded-xl flex items-center gap-1 text-xs font-black border transition-all',
+                  done
+                    ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                    : active
+                      ? 'bg-amber-200 border-amber-500 text-stone-900 scale-105 shadow-sm'
+                      : 'bg-white border-stone-200 text-stone-500',
+                ].join(' ')}
+              >
+                <span>{done ? '🌟' : strInfo?.animalEmoji ?? '🎵'}</span>
+                <span>{st.label ?? `${fingerInfo.label}${st.stringNum}弦`}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <div class="text-[11px] font-bold text-stone-600 whitespace-nowrap shrink-0">
+          {heardWrongString && activeStep
+            ? `听到 ${heardWrongString.num}弦 · ${getStringDirectionHint(heardWrongString.num, activeStep.stringNum)}`
+            : state.phase === 'demo'
+              ? '👀 先点左侧播放示范，或直接点右侧开弹'
+              : '🌟 轮到宝贝啦，拨响右侧发光琴弦'}
+        </div>
       </div>
 
-      {/* Golden Split: Left 52% Teacher Video Player | Right 48% Aligned Follow-Along Board */}
-      <div class="flex-1 grid grid-cols-[52fr_48fr] gap-2.5 mt-1.5 min-h-0">
-        {/* Left: Teacher Video Frame + Large Icon Controls */}
-        <div class="rounded-[22px] bg-stone-900 border-2 border-stone-700 shadow-lg relative overflow-hidden flex flex-col justify-between p-2.5">
+      {/* Main Split: Left 46% Teacher Demo | Right 54% Interactive Guzheng Board */}
+      <div class="flex-1 grid grid-cols-[46fr_54fr] gap-2.5 min-h-0">
+        {/* Left: Teacher Video or Animated Overhead Demo */}
+        <div class="rounded-[22px] bg-stone-900 border-2 border-stone-700 shadow-lg relative overflow-hidden flex flex-col justify-between p-2">
           <div
             class={[
               'flex-1 rounded-2xl overflow-hidden relative flex flex-col justify-between bg-stone-950 transition-transform duration-300',
@@ -484,120 +567,159 @@ export function TeacherPracticeScreen({
                 class="w-full h-full object-cover"
               />
             ) : (
-              /* Built-in Animated Overhead Teacher Guzheng Stage */
-              <div class="w-full h-full guzheng-wood border border-amber-900/90 flex flex-col justify-between py-3 px-2.5 relative">
+              <div class="w-full h-full guzheng-wood border border-amber-900/90 flex flex-col justify-between py-2.5 px-2.5 relative">
                 <div class="absolute top-0 bottom-0 right-5 w-2.5 rosewood-frame border-x border-amber-400/50 pointer-events-none" />
                 {demoStrings.map((s) => {
                   const isDemoHit = demoActiveStep?.stringNum === s.num;
-                  const fingerEmoji = demoActiveStep
-                    ? FINGERING_META[demoActiveStep.finger].emoji
-                    : '👍';
+                  const fingerMeta = demoActiveStep ? FINGERING_META[demoActiveStep.finger] : null;
                   return (
                     <div
                       key={s.num}
                       class={[
-                        'relative flex items-center flex-1',
+                        'relative flex items-center flex-1 gap-1.5',
                         isDemoHit ? 'pluck-anim' : '',
                       ].join(' ')}
                     >
-                      <div
+                      <span
                         class={[
-                          'w-full rounded-full transition-all',
-                          s.isGreen
-                            ? 'h-1 bg-emerald-400 shadow-[0_0_8px_#34d399]'
-                            : isDemoHit
-                              ? 'h-[3px] bg-amber-300 shadow-[0_0_10px_#fcd34d]'
-                              : 'h-[2px] bg-amber-100/65',
+                          'w-5 text-[10px] font-black text-center',
+                          s.isGreen ? 'text-emerald-300' : 'text-amber-100/75',
                         ].join(' ')}
-                      />
-                      {isDemoHit && (
-                        <span class="absolute right-8 -top-3 text-2xl float-slow drop-shadow">
-                          {fingerEmoji}
-                        </span>
-                      )}
+                      >
+                        {s.num}
+                      </span>
+                      <div class="flex-1 relative flex items-center">
+                        <div
+                          class={[
+                            'w-full rounded-full transition-all',
+                            s.isGreen
+                              ? 'h-1 bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                              : isDemoHit
+                                ? 'h-[3px] bg-amber-300 shadow-[0_0_10px_#fcd34d]'
+                                : 'h-[2px] bg-amber-100/65',
+                          ].join(' ')}
+                        />
+                        {isDemoHit && fingerMeta && (
+                          <span class="absolute right-6 px-2 py-0.5 rounded-full bg-amber-300 text-stone-900 text-xs font-black shadow-md border border-white flex items-center gap-1">
+                            <span>{s.animalEmoji}</span>
+                            <span>{fingerMeta.emoji} {fingerMeta.label}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
               </div>
             )}
 
-            {/* Phase Badge Pill */}
+            {/* Clear Ready CTA Overlay when paused in Demo phase so screen never feels stuck */}
+            {state.phase === 'demo' && !videoPlaying && (
+              <div
+                class={[
+                  'absolute inset-0 bg-stone-950/50 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2.5 p-3 text-center',
+                  mirrored ? 'scale-y-[-1]' : '',
+                ].join(' ')}
+              >
+                <div class="text-xs font-bold text-amber-100 max-w-[260px]">
+                  {activeSeg?.promptVoiceText}
+                </div>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={playCurrentSegmentDemo}
+                    class="px-4 py-2 rounded-full bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-black shadow-lg border border-white/40 active:scale-95 transition"
+                  >
+                    ▶️ 播放老师示范
+                  </button>
+                  <button
+                    type="button"
+                    onClick={enterFollowImmediately}
+                    class="px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black shadow-lg border border-white/40 active:scale-95 transition"
+                  >
+                    ✋ 我直接开弹
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Phase Badge */}
             <div
               class={[
-                'absolute top-2 left-2 px-2.5 py-0.5 rounded-full text-xs font-black shadow border',
+                'absolute top-2 left-2 px-2.5 py-0.5 rounded-full text-[11px] font-black shadow border',
                 mirrored ? 'scale-y-[-1]' : '',
                 state.phase === 'demo'
-                  ? 'bg-purple-600/90 text-white border-purple-300'
+                  ? 'bg-indigo-600/90 text-white border-indigo-300'
                   : state.phase === 'follow'
-                    ? 'bg-emerald-500/95 text-white border-emerald-200 animate-pulse'
+                    ? 'bg-emerald-500/95 text-white border-emerald-200'
                     : 'bg-amber-400 text-stone-900 border-white',
               ].join(' ')}
             >
               {state.phase === 'demo'
-                ? '👩‍🏫 示范中'
+                ? videoPlaying
+                  ? '👩‍🏫 老师示范中…'
+                  : '👩‍🏫 等待播放示范'
                 : state.phase === 'follow'
-                  ? '🌟 轮到宝贝啦'
-                  : '🎉 弹完啦'}
+                  ? '🌟 轮到宝贝弹啦'
+                  : '🎉 本曲完成'}
             </div>
           </div>
 
-          {/* 4 Large Icon Control Buttons (Play, 0.6x Turtle, AB Loop, Mirror) */}
-          <div class="mt-2 grid grid-cols-4 gap-2">
+          {/* Control Bar with Clear Labels */}
+          <div class="mt-1.5 grid grid-cols-4 gap-1.5">
             <button
               type="button"
               onClick={handleTogglePlayPause}
-              aria-label={videoPlaying ? '暂停示范' : '播放老师示范'}
-              class="h-11 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white flex items-center justify-center text-xl shadow-md border border-white/30 active:scale-95 transition"
+              class="h-10 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white flex items-center justify-center gap-1 text-xs font-black shadow active:scale-95 transition"
             >
-              {videoPlaying ? '⏸️' : '▶️'}
+              <span>{videoPlaying ? '⏸️' : '▶️'}</span>
+              <span>{videoPlaying ? '暂停' : '示范'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSlowSpeed((v) => !v)}
-              aria-label="慢速0.6x切换"
               class={[
-                'h-11 rounded-xl text-white flex items-center justify-center gap-1 text-lg font-black shadow-md active:scale-95 transition',
+                'h-10 rounded-xl flex items-center justify-center gap-1 text-xs font-black shadow active:scale-95 transition',
                 slowSpeed
-                  ? 'bg-gradient-to-r from-emerald-500 to-teal-600 ring-2 ring-emerald-300'
-                  : 'bg-stone-700 text-white/70',
+                  ? 'bg-emerald-600 text-white ring-1 ring-emerald-300'
+                  : 'bg-stone-700 text-stone-200',
               ].join(' ')}
             >
               <span>🐢</span>
-              <span class="text-xs">{slowSpeed ? '0.6x' : '1.0x'}</span>
+              <span>{slowSpeed ? '0.6x' : '1.0x'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setAbLoop((v) => !v)}
-              aria-label="AB分句循环"
               class={[
-                'h-11 rounded-xl text-white flex items-center justify-center text-xl shadow-md active:scale-95 transition',
+                'h-10 rounded-xl flex items-center justify-center gap-1 text-xs font-black shadow active:scale-95 transition',
                 abLoop
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 ring-2 ring-amber-300'
-                  : 'bg-stone-700 text-white/70',
+                  ? 'bg-amber-500 text-stone-950 ring-1 ring-amber-200'
+                  : 'bg-stone-700 text-stone-200',
               ].join(' ')}
             >
-              🔁
+              <span>🔁</span>
+              <span>循环</span>
             </button>
 
             <button
               type="button"
               onClick={() => setMirrored((v) => !v)}
-              aria-label="镜像翻转"
               class={[
-                'h-11 rounded-xl text-white flex items-center justify-center text-xl shadow-md active:scale-95 transition',
+                'h-10 rounded-xl flex items-center justify-center gap-1 text-xs font-black shadow active:scale-95 transition',
                 mirrored
-                  ? 'bg-gradient-to-r from-sky-500 to-blue-600 ring-2 ring-sky-300'
-                  : 'bg-stone-700 text-white/75',
+                  ? 'bg-sky-500 text-white ring-1 ring-sky-200'
+                  : 'bg-stone-700 text-stone-200',
               ].join(' ')}
             >
-              🪞
+              <span>🪞</span>
+              <span>镜像</span>
             </button>
           </div>
         </div>
 
-        {/* Right: Aligned Interactive Follow-Along Guzheng Strings */}
+        {/* Right: Interactive Follow-Along Guzheng Strings */}
         <div class="flex min-h-0 relative">
           <GuzhengBoard
             zoom="focus"
@@ -606,40 +728,23 @@ export function TeacherPracticeScreen({
             targetFinger={highlightedFinger}
             pluckedStringNum={pluckedNum}
             pluckNonce={pluckNonce}
+            heardWrongStringNum={heardWrongString?.num ?? null}
             onPluckString={handlePluckString}
           />
-
-          {state.phase === 'demo' && (
-            <button
-              type="button"
-              onClick={() => {
-                clearDemoTimers();
-                setVideoPlaying(false);
-                setDemoStepIdx(null);
-                sessionRef.current.completeDemo();
-                setState(sessionRef.current.getState());
-                prompter.speak('轮到宝贝啦！');
-              }}
-              class="clay-card absolute bottom-3 right-3 z-20 px-4 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black text-sm border-2 border-white shadow-lg active:scale-95 transition"
-            >
-              ✋ 我来弹
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Course Completed Overlay */}
+      {/* Course Completed Modal */}
       {state.phase === 'completed' && (
-        <div class="fixed inset-0 z-30 bg-stone-950/40 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div class="clay-card rounded-[36px] bg-gradient-to-b from-white to-amber-50 border-4 border-amber-300 px-8 py-6 flex flex-col items-center gap-3 text-center shadow-2xl">
+        <div class="fixed inset-0 z-30 bg-stone-950/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div class="clay-card pop-in rounded-[32px] bg-gradient-to-b from-white to-amber-50 border-4 border-amber-300 px-8 py-6 flex flex-col items-center gap-3 text-center shadow-2xl">
             <div class="text-5xl float-slow">🏆 🌟 🎶</div>
-            <div class="text-lg font-black text-stone-800">{coursePack.title}</div>
-            <div class="text-2xl font-black text-amber-600">🌟 × {state.starsEarned}</div>
+            <div class="text-lg font-black text-stone-800">《{coursePack.title}》跟弹完成！</div>
+            <div class="text-xl font-black text-amber-600">收获 🌟 × {state.starsEarned}</div>
             <button
               type="button"
               onClick={handleReset}
-              aria-label="再弹一遍"
-              class="clay-card mt-1 px-8 h-14 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-2 border-white text-2xl font-black shadow-lg active:scale-90 transition"
+              class="clay-card mt-1 px-7 h-12 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-2 border-white text-sm font-black shadow-lg active:scale-95 transition"
             >
               🔄 再弹一遍
             </button>

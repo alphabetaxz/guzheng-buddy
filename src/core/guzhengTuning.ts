@@ -269,3 +269,27 @@ export function evaluateTunerPitch(detectedFreq: number): TunerReading | null {
     status,
   };
 }
+
+export const OCTAVE_LABEL_ZH: Record<OctaveRegister, string> = {
+  double_high: '倍高音',
+  high: '高音',
+  mid: '中音',
+  low: '低音',
+  double_low: '倍低音',
+};
+
+/**
+ * Returns short human-readable directional hint from a wrongly plucked string
+ * toward the target string, matching real guzheng physical orientation:
+ * String 21 = far from body (top on screen, lower pitch)
+ * String 1  = near body (bottom on screen, higher pitch)
+ */
+export function getStringDirectionHint(detectedNum: number, targetNum: number): string {
+  const diff = detectedNum - targetNum;
+  if (diff === 0) return '就是这根弦！';
+  if (diff > 0) {
+    return `往近身（下方）移 ${diff} 根弦`;
+  }
+  return `往远处（上方）移 ${Math.abs(diff)} 根弦`;
+}
+

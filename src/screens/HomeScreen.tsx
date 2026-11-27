@@ -2,8 +2,9 @@ import { useState } from 'preact/hooks';
 import type { GuzhengSynth } from '../audio/guzhengSynth';
 import type { VoicePrompter } from '../audio/voicePrompter';
 import { ParentLockButton } from '../components/ParentLockButton';
+import { ALL_GAME_LEVELS } from '../core/gameLevels';
 
-export type ScreenRoute = 'home' | 'theory' | 'rhythm' | 'play' | 'video' | 'parent';
+export type ScreenRoute = 'home' | 'theory' | 'rhythm' | 'play' | 'freeplay' | 'video' | 'tuner' | 'parent';
 
 export interface HomeScreenProps {
   totalStars: number;
@@ -19,43 +20,58 @@ export interface HomeScreenProps {
 const ANIMAL_MEDALLIONS = [
   {
     jianpu: '1',
+    solfege: 'Do',
+    name: '朵朵兔',
+    stringNum: 11,
     emoji: '🐰',
     freq: 293.66,
-    voice: '朵朵兔，Do',
-    bg: 'from-red-50 to-red-200 border-red-400',
-    badgeBg: 'bg-red-500',
+    voice: '朵朵兔，1 Do',
+    pillCls: 'bg-red-50 border-red-300 text-red-700',
+    badgeCls: 'bg-red-500',
   },
   {
     jianpu: '2',
+    solfege: 'Re',
+    name: '小天鹅',
+    stringNum: 10,
     emoji: '🦢',
     freq: 329.63,
-    voice: '小天鹅，Re',
-    bg: 'from-orange-50 to-orange-200 border-orange-400',
-    badgeBg: 'bg-orange-500',
+    voice: '小天鹅，2 Re',
+    pillCls: 'bg-orange-50 border-orange-300 text-orange-700',
+    badgeCls: 'bg-orange-500',
   },
   {
     jianpu: '3',
+    solfege: 'Mi',
+    name: '小猫咪',
+    stringNum: 9,
     emoji: '🐱',
     freq: 369.99,
-    voice: '小猫咪，Mi',
-    bg: 'from-yellow-50 to-amber-200 border-amber-400',
-    badgeBg: 'bg-amber-500',
+    voice: '小猫咪，3 Mi',
+    pillCls: 'bg-amber-50 border-amber-300 text-amber-800',
+    badgeCls: 'bg-amber-500',
   },
   {
     jianpu: '5',
+    solfege: 'Sol',
+    name: '绿小蛇',
+    stringNum: 8,
     emoji: '🐍',
     freq: 440.0,
-    voice: '绿小蛇，Sol',
-    bg: 'from-emerald-50 to-emerald-200 border-emerald-500 ring-2 ring-emerald-300/60',
-    badgeBg: 'bg-emerald-600',
+    voice: '绿小蛇，5 Sol，绿色琴弦',
+    pillCls: 'bg-emerald-50 border-emerald-400 text-emerald-800 ring-1 ring-emerald-300',
+    badgeCls: 'bg-emerald-600',
   },
   {
     jianpu: '6',
+    solfege: 'La',
+    name: '小考拉',
+    stringNum: 7,
     emoji: '🐨',
     freq: 493.88,
-    voice: '小考拉，La',
-    bg: 'from-purple-50 to-purple-200 border-purple-400',
-    badgeBg: 'bg-purple-600',
+    voice: '小考拉，6 La',
+    pillCls: 'bg-violet-50 border-violet-300 text-violet-800',
+    badgeCls: 'bg-violet-600',
   },
 ] as const;
 
@@ -70,189 +86,224 @@ export function HomeScreen({
   onToggleMute,
 }: HomeScreenProps) {
   const [lockHint, setLockHint] = useState(false);
+  const [activeAnimal, setActiveAnimal] = useState<string | null>(null);
 
-  const handleAnimalTap = (freq: number, voice: string) => {
+  const handleAnimalTap = (item: (typeof ANIMAL_MEDALLIONS)[number]) => {
     void synth.unlock();
-    synth.playTone(freq);
-    prompter.speak(voice);
+    synth.playTone(item.freq);
+    prompter.speak(item.voice);
+    setActiveAnimal(`${item.emoji} ${item.name} · ${item.jianpu} ${item.solfege}（第${item.stringNum}弦）`);
+    window.setTimeout(() => {
+      setActiveAnimal((cur) => (cur?.includes(item.name) ? null : cur));
+    }, 2200);
   };
 
   const handleShortLockTap = () => {
     setLockHint(true);
     prompter.speak('请爸爸妈妈长按两秒进入家长设置');
-    setTimeout(() => setLockHint(false), 1800);
+    window.setTimeout(() => setLockHint(false), 2200);
   };
 
   return (
-    <div
-      class="w-full h-full flex flex-col justify-between p-3 sm:p-4 relative overflow-hidden"
-      style={{
-        background: 'radial-gradient(circle at 50% 0%, #FFFBEB 0%, #FDE68A 45%, #D1FAE5 100%)',
-      }}
-    >
-      {/* Decorative Distant Pastel Mountains SVG */}
+    <div class="w-full h-full flex flex-col justify-between safe-shell paper-stage relative overflow-hidden">
+      {/* Subtle Distant Ink-Wash Hills Background */}
       <svg
-        class="absolute inset-x-0 bottom-0 w-full h-36 pointer-events-none opacity-65"
+        class="absolute inset-x-0 bottom-0 w-full h-32 pointer-events-none opacity-45"
         viewBox="0 0 800 160"
         preserveAspectRatio="none"
+        aria-hidden="true"
       >
-        <path d="M0,160 L0,95 Q120,30 260,90 T540,75 T800,95 L800,160 Z" fill="#A7F3D0" />
-        <path d="M0,160 L0,120 Q180,65 360,115 T720,90 L800,115 L800,160 Z" fill="#6EE7B7" />
+        <path d="M0,160 L0,104 Q140,42 300,98 T610,78 T800,100 L800,160 Z" fill="#BCE8D5" />
+        <path d="M0,160 L0,126 Q200,72 410,120 T760,96 L800,118 L800,160 Z" fill="#8CD7B9" />
       </svg>
 
-      {/* Top HUD Bar */}
-      <div class="relative z-10 flex items-center justify-between gap-2">
-        {/* Star Counter + Sticker Book Trigger */}
-        <button
-          type="button"
-          onClick={onOpenStickers}
-          aria-label="打开我的贴纸本"
-          class="clay-card flex items-center gap-2 bg-white/95 backdrop-blur px-4 py-2 rounded-full border-2 border-amber-300 active:scale-95 transition"
-        >
-          <span class="text-xl drop-shadow">🌟</span>
-          <span class="font-black text-base text-amber-600 tracking-wide">{totalStars}</span>
-          <span class="text-base ml-0.5">📖</span>
-        </button>
+      {/* Top Navigation & Utility Bar */}
+      <header class="relative z-10 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="surface-pill flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-200/80">
+            <span class="text-xl leading-none">🎋</span>
+            <h1 class="text-sm sm:text-base font-black tracking-wide text-stone-800">古筝小伴侣</h1>
+            <span class="hidden sm:inline text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+              D调启蒙
+            </span>
+          </div>
 
-        {/* 5 Pentatonic Animal Jade Medallions */}
-        <div class="flex items-center gap-2 sm:gap-2.5 bg-white/85 backdrop-blur-md px-3 py-1.5 rounded-full shadow-md border border-white/80">
-          {ANIMAL_MEDALLIONS.map((item) => (
-            <button
-              key={item.jianpu}
-              type="button"
-              onClick={() => handleAnimalTap(item.freq, item.voice)}
-              aria-label={item.voice}
-              class={`group relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-b ${item.bg} border-2 shadow hover:-translate-y-0.5 active:scale-90 transition flex items-center justify-center`}
-            >
-              <span class="text-xl sm:text-2xl">{item.emoji}</span>
-              <span
-                class={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full ${item.badgeBg} text-white text-[10px] font-black flex items-center justify-center shadow`}
-              >
-                {item.jianpu}
-              </span>
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={onOpenStickers}
+            aria-label="打开我的贴纸本"
+            class="surface-pill flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-amber-300/90 active:scale-95 transition"
+          >
+            <span class="text-lg leading-none">🌟</span>
+            <span class="font-black text-sm text-amber-700 tabular-nums">{totalStars}</span>
+            <span class="text-xs font-bold text-stone-600 hidden sm:inline">贴纸本</span>
+          </button>
         </div>
 
-        {/* Mute Toggle + 2s Long-Press Parent Lock */}
+        {/* Right Controls: Direct 1-Tap Tuner + Mute + Parent Lock */}
         <div class="relative flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('tuner')}
+            aria-label="打开21弦调音器"
+            class="surface-pill h-10 px-3 rounded-full border border-emerald-300/90 flex items-center gap-1.5 text-xs font-black text-emerald-800 hover:bg-white active:scale-95 transition"
+          >
+            <span class="text-base leading-none">🎛️</span>
+            <span>调音器</span>
+          </button>
+
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? '开启声音' : '静音'}
-            class="w-12 h-12 rounded-full bg-white/85 hover:bg-white shadow border border-amber-200/80 flex items-center justify-center text-xl active:scale-90 transition"
+            class="surface-pill w-10 h-10 rounded-full border border-amber-200/90 flex items-center justify-center text-lg active:scale-90 transition"
           >
             {muted ? '🔇' : '🔊'}
           </button>
+
           <ParentLockButton
             onUnlock={() => onNavigate('parent')}
             onShortTap={handleShortLockTap}
           />
+
           {lockHint && (
-            <div class="absolute right-0 top-14 whitespace-nowrap bg-stone-900/85 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg">
-              长按 🔒 2秒进入家长工具
+            <div class="absolute right-0 top-12 whitespace-nowrap bg-stone-900/90 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-lg pop-in">
+              长按 🔒 2秒进入课程包与打点工具
             </div>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Center: 4 Exquisite 3D Storybook Island Cards */}
-      <div class="relative z-10 grid grid-cols-4 gap-3 sm:gap-4 max-w-[780px] w-full mx-auto my-auto">
-        {/* Island 1: Music Theory Symbols */}
-        <button
-          type="button"
-          onClick={() => onNavigate('theory')}
-          aria-label="乐理符号"
-          class="clay-card h-44 sm:h-48 rounded-[30px] bg-gradient-to-b from-white via-amber-50/60 to-amber-100/80 border-2 border-amber-300 border-b-[6px] border-b-amber-400 hover:-translate-y-1.5 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3"
-        >
-          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 shadow-md flex items-center justify-center text-4xl float-slow border-2 border-white">
-            🎼
-          </div>
-          <div class="flex items-center gap-1.5 bg-white/90 px-3 py-1 rounded-2xl border border-amber-200 shadow-inner">
-            <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-900 font-serif font-black text-sm flex items-center justify-center">
-              L
-            </span>
-            <span class="w-6 h-6 rounded-lg bg-orange-100 text-orange-900 font-serif font-black text-sm flex items-center justify-center">
-              \
-            </span>
-            <span class="w-6 h-6 rounded-lg bg-yellow-100 text-yellow-900 font-serif font-black text-sm flex items-center justify-center">
-              ∧
-            </span>
-          </div>
-          <div class="w-16 h-9 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white flex items-center justify-center text-base shadow-md border border-white/60">
-            ▶
-          </div>
-        </button>
-
-        {/* Island 2: Rhythm Sense Training */}
-        <button
-          type="button"
-          onClick={() => onNavigate('rhythm')}
-          aria-label="节奏感训练"
-          class="clay-card h-44 sm:h-48 rounded-[30px] bg-gradient-to-b from-white via-rose-50/60 to-rose-100/80 border-2 border-rose-300 border-b-[6px] border-b-rose-400 hover:-translate-y-1.5 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3"
-        >
-          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 shadow-md flex items-center justify-center text-4xl float-slow border-2 border-white">
-            🥁
-          </div>
-          <div class="flex items-center gap-1.5 bg-white/90 px-3 py-1.5 rounded-2xl border border-rose-200 shadow-inner">
-            <span class="w-4 h-4 rounded-full bg-rose-500 shadow-sm" />
-            <span class="w-4 h-4 rounded-full bg-rose-400" />
-            <span class="w-4 h-4 rounded-full bg-amber-400" />
-            <span class="w-4 h-4 rounded-full bg-emerald-400" />
-          </div>
-          <div class="w-16 h-9 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white flex items-center justify-center text-base shadow-md border border-white/60">
-            ▶
-          </div>
-        </button>
-
-        {/* Island 3: Real Guzheng Strings (4 Built-in Levels) */}
+      {/* Center: 4 Crystal-Clear Interactive Learning Cards */}
+      <section class="relative z-10 grid grid-cols-4 gap-2.5 sm:gap-4 max-w-[860px] w-full mx-auto my-auto py-1">
+        {/* Card 1: Real Guzheng Adventure (Primary Hero) */}
         <button
           type="button"
           onClick={() => onNavigate('play')}
-          aria-label="真琴寻音闯关"
-          class="relative clay-card h-44 sm:h-48 rounded-[30px] bg-gradient-to-b from-white via-emerald-50/60 to-emerald-100/80 border-2 border-emerald-300 border-b-[6px] border-b-emerald-500 hover:-translate-y-1.5 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3"
+          aria-label="闯关弹琴"
+          class="relative clay-card h-40 sm:h-48 rounded-[26px] bg-gradient-to-b from-white via-emerald-50/70 to-emerald-100/90 border border-emerald-300 border-b-[5px] border-b-emerald-500 hover:-translate-y-1 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3 text-center"
         >
-          {completedLevelCount > 0 && (
-            <span class="absolute -top-2 -right-2 px-2 py-0.5 rounded-full bg-amber-400 text-stone-900 text-xs font-black border-2 border-white shadow">
-              🏆 {completedLevelCount}/4
-            </span>
-          )}
-          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 shadow-md flex items-center justify-center text-4xl float-slow border-2 border-white">
+          <span class="absolute -top-2 -right-1.5 px-2 py-0.5 rounded-full bg-amber-400 text-stone-900 text-[11px] font-black border-2 border-white shadow-sm">
+            {completedLevelCount > 0
+              ? `🏆 ${completedLevelCount}/${ALL_GAME_LEVELS.length}`
+              : '🎙️ 推荐'}
+          </span>
+          <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 shadow-md flex items-center justify-center text-3xl sm:text-4xl border-2 border-white float-slow">
             🐍
           </div>
-          <div class="w-24 bg-[#7A4B2A] px-2.5 py-1.5 rounded-xl border border-amber-900 shadow-inner flex flex-col gap-1">
-            <div class="h-0.5 bg-amber-100/80 rounded-full" />
-            <div class="h-1 bg-emerald-400 rounded-full shadow-[0_0_6px_#34d399]" />
-            <div class="h-0.5 bg-amber-100/80 rounded-full" />
+          <div>
+            <div class="text-sm sm:text-base font-black text-stone-800 tracking-wide">闯关弹琴</div>
+            <div class="text-[11px] font-bold text-emerald-800/80 mt-0.5 leading-tight">
+              真琴收音 · 7关小曲
+            </div>
           </div>
-          <div class="w-16 h-9 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex items-center justify-center text-base shadow-md border border-white/60">
-            ▶
+          <div class="w-full py-1 rounded-full bg-emerald-600 text-white text-xs font-black shadow-sm">
+            开始闯关 ▶
           </div>
         </button>
 
-        {/* Island 4: Teacher Video Follow-Along (Step 4) */}
+        {/* Card 2: Teacher Video / Demo Follow-Along */}
         <button
           type="button"
           onClick={() => onNavigate('video')}
-          aria-label="老师视频带练"
-          class="clay-card h-44 sm:h-48 rounded-[30px] bg-gradient-to-b from-white via-purple-50/60 to-indigo-100/80 border-2 border-purple-300 border-b-[6px] border-b-purple-500 hover:-translate-y-1.5 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3"
+          aria-label="曲目跟练"
+          class="clay-card h-40 sm:h-48 rounded-[26px] bg-gradient-to-b from-white via-sky-50/70 to-indigo-100/80 border border-indigo-200 border-b-[5px] border-b-indigo-400 hover:-translate-y-1 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3 text-center"
         >
-          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-400 to-indigo-500 shadow-md flex items-center justify-center text-4xl float-slow border-2 border-white">
+          <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-sky-400 to-indigo-500 shadow-md flex items-center justify-center text-3xl sm:text-4xl border-2 border-white">
             🎬
           </div>
-          <div class="flex items-center gap-1 bg-white/90 px-2.5 py-1 rounded-2xl border border-purple-200 text-base shadow-inner">
-            <span>🐰</span>
-            <span>🐰</span>
-            <span>🐍</span>
-            <span>🐍</span>
+          <div>
+            <div class="text-sm sm:text-base font-black text-stone-800 tracking-wide">老师带练</div>
+            <div class="text-[11px] font-bold text-indigo-800/80 mt-0.5 leading-tight">
+              慢速示范 · 分句跟弹
+            </div>
           </div>
-          <div class="w-16 h-9 rounded-full bg-gradient-to-r from-purple-500 to-indigo-600 text-white flex items-center justify-center text-base shadow-md border border-white/60">
-            ▶
+          <div class="w-full py-1 rounded-full bg-indigo-500 text-white text-xs font-black shadow-sm">
+            去跟练 ▶
           </div>
         </button>
-      </div>
 
-      <div class="h-1" />
+        {/* Card 3: Fingering Symbols & Octave Dots */}
+        <button
+          type="button"
+          onClick={() => onNavigate('theory')}
+          aria-label="认指法乐理"
+          class="clay-card h-40 sm:h-48 rounded-[26px] bg-gradient-to-b from-white via-amber-50/70 to-amber-100/85 border border-amber-300 border-b-[5px] border-b-amber-400 hover:-translate-y-1 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3 text-center"
+        >
+          <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 shadow-md flex items-center justify-center text-3xl sm:text-4xl border-2 border-white">
+            🎼
+          </div>
+          <div>
+            <div class="text-sm sm:text-base font-black text-stone-800 tracking-wide">认指法</div>
+            <div class="text-[11px] font-bold text-amber-900/75 mt-0.5 leading-tight">
+              托抹勾 · 高中低音
+            </div>
+          </div>
+          <div class="w-full py-1 rounded-full bg-amber-500 text-white text-xs font-black shadow-sm">
+            玩一玩 ▶
+          </div>
+        </button>
+
+        {/* Card 4: Rhythm Training */}
+        <button
+          type="button"
+          onClick={() => onNavigate('rhythm')}
+          aria-label="拍节奏"
+          class="clay-card h-40 sm:h-48 rounded-[26px] bg-gradient-to-b from-white via-rose-50/70 to-rose-100/85 border border-rose-200 border-b-[5px] border-b-rose-400 hover:-translate-y-1 active:translate-y-0 transition-all flex flex-col items-center justify-between p-3 text-center"
+        >
+          <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-rose-400 to-red-500 shadow-md flex items-center justify-center text-3xl sm:text-4xl border-2 border-white">
+            🥁
+          </div>
+          <div>
+            <div class="text-sm sm:text-base font-black text-stone-800 tracking-wide">拍节奏</div>
+            <div class="text-[11px] font-bold text-rose-800/80 mt-0.5 leading-tight">
+              节拍器 · 敲鼓打拍
+            </div>
+          </div>
+          <div class="w-full py-1 rounded-full bg-rose-500 text-white text-xs font-black shadow-sm">
+            敲大鼓 ▶
+          </div>
+        </button>
+      </section>
+
+      {/* Bottom: Interactive 5-Note Pentatonic Zoo Bar + Free Play Shortcut */}
+      <footer class="relative z-10 flex items-center justify-between gap-2 max-w-[860px] w-full mx-auto">
+        <div class="flex-1 surface-pill rounded-full px-3 py-1.5 border border-amber-200/80 flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
+          <span class="text-[11px] font-black text-stone-500 whitespace-nowrap pl-1">
+            {activeAnimal ?? '点小动物听五音：'}
+          </span>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            {ANIMAL_MEDALLIONS.map((item) => (
+              <button
+                key={item.jianpu}
+                type="button"
+                onClick={() => handleAnimalTap(item)}
+                aria-label={item.voice}
+                class={`h-9 px-2.5 rounded-full border flex items-center gap-1.5 active:scale-90 transition ${item.pillCls}`}
+              >
+                <span class="text-lg leading-none">{item.emoji}</span>
+                <span
+                  class={`w-4 h-4 rounded-full ${item.badgeCls} text-white text-[10px] font-black flex items-center justify-center`}
+                >
+                  {item.jianpu}
+                </span>
+                <span class="text-[11px] font-bold hidden md:inline">{item.solfege}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('freeplay')}
+          aria-label="自由弹古筝与试音"
+          class="surface-pill shrink-0 h-12 px-4 rounded-full border border-amber-400/90 bg-gradient-to-r from-amber-50 to-orange-50 text-stone-800 font-black text-xs flex items-center gap-1.5 hover:bg-amber-50 active:scale-95 transition shadow-sm"
+        >
+          <span class="text-base">🎹</span>
+          <span>自由弹琴</span>
+        </button>
+      </footer>
     </div>
   );
 }

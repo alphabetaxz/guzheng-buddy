@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { GuzhengSynth } from './audio/guzhengSynth';
-import { DualChannelPitchInput } from './audio/pitchInput';
+import { DualChannelPitchInput, type MicSensitivityPreset } from './audio/pitchInput';
 import { VoicePrompter } from './audio/voicePrompter';
 import { StickerBookModal } from './components/StickerBookModal';
 import type { LessonCoursePack } from './core/coursePack';
@@ -14,7 +14,8 @@ import { CoursePackStore } from './storage/coursePackStore';
 import { ProgressStore, type StickerDefinition } from './storage/progressStore';
 
 /**
- * Root application shell for Guzheng Buddy MVP (Landscape Storybook UI).
+ * Root application shell for Guzheng Buddy (Landscape Oriental Storybook UI).
+ * Wires speaker-output echo blanking between GuzhengSynth/VoicePrompter and DualChannelPitchInput.
  */
 export function App() {
   const synth = useMemo(() => new GuzhengSynth(), []);
@@ -25,14 +26,24 @@ export function App() {
 
   const [route, setRoute] = useState<ScreenRoute>('home');
   const [progress, setProgress] = useState(() => progressStore.getProgress());
+  const [micPreset, setMicPreset] = useState<MicSensitivityPreset>(() =>
+    progressStore.getMicPreset(),
+  );
   const [allPacks, setAllPacks] = useState(() => coursePackStore.getAllPacks());
   const [activePack, setActivePack] = useState(() => coursePackStore.getActivePack());
   const [videoOverrides, setVideoOverrides] = useState<Record<string, string>>({});
   const [stickerBookOpen, setStickerBookOpen] = useState(false);
 
+  // Sync mute state & wire automatic speaker echo blanking so app sounds never false-trigger the mic
   useEffect(() => {
     synth.setMuted(progress.muted);
     prompter.setMuted(progress.muted);
+    synth.setAudioOutputListener((ms) => pitchInput.blankFor(ms));
+    prompter.setSpeakListener((ms) => pitchInput.blankFor(ms));
+    return () => {
+      synth.setAudioOutputListener(undefined);
+      prompter.setSpeakListener(undefined);
+    };
   }, []);
 
   const handleToggleMute = () => {
@@ -40,6 +51,11 @@ export function App() {
     synth.setMuted(nextMuted);
     prompter.setMuted(nextMuted);
     setProgress(progressStore.setMuted(nextMuted));
+  };
+
+  const handleChangeMicPreset = (preset: MicSensitivityPreset) => {
+    setMicPreset(preset);
+    setProgress(progressStore.setMicPreset(preset));
   };
 
   const handleEarnStars = (stars: number) => {
@@ -77,7 +93,7 @@ export function App() {
   };
 
   return (
-    <main class="h-dvh w-screen overflow-hidden select-none bg-[#FFF9F0] text-stone-800">
+    <main class="h-dvh w-screen overflow-hidden select-none bg-[#FCF7EE] text-stone-800">
       {route === 'home' && (
         <HomeScreen
           totalStars={progress.totalStars}
@@ -103,17 +119,24 @@ export function App() {
       {route === 'rhythm' && (
         <RhythmScreen
           synth={synth}
+          pitchInput={pitchInput}
+          micPreset={micPreset}
+          onChangeMicPreset={handleChangeMicPreset}
           onBack={() => setRoute('home')}
           onEarnStar={() => handleEarnStars(1)}
         />
       )}
 
-      {route === 'play' && (
+      {(route === 'play' || route === 'freeplay') && (
         <PlayScreen
+          key={route}
           synth={synth}
           prompter={prompter}
           pitchInput={pitchInput}
+          micPreset={micPreset}
+          onChangeMicPreset={handleChangeMicPreset}
           completedLevelIds={progress.completedLevelIds}
+          initialFreePlay={route === 'freeplay'}
           onBack={() => setRoute('home')}
           onCompleteLevel={handleCompleteLevel}
         />
@@ -126,6 +149,8 @@ export function App() {
           synth={synth}
           prompter={prompter}
           pitchInput={pitchInput}
+          micPreset={micPreset}
+          onChangeMicPreset={handleChangeMicPreset}
           onAttachVideoUrl={(url) =>
             setVideoOverrides((prev) => ({ ...prev, [activePack.id]: url }))
           }
@@ -134,10 +159,14 @@ export function App() {
         />
       )}
 
-      {route === 'parent' && (
+      {(route === 'tuner' || route === 'parent') && (
         <ParentToolboxScreen
+          key={route}
+          initialTab={route === 'tuner' ? 'tuner' : 'packs'}
           synth={synth}
           pitchInput={pitchInput}
+          micPreset={micPreset}
+          onChangeMicPreset={handleChangeMicPreset}
           allPacks={allPacks}
           activePackId={activePack.id}
           onSelectPack={handleSelectPack}

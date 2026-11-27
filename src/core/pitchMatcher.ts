@@ -12,6 +12,10 @@ export interface PitchFrame {
   clarity: number;
   rms: number;
   timestampMs?: number;
+  /** Normalized 0..1 visual input meter level */
+  level?: number;
+  /** True while app speaker is outputting TTS / synth audio (echo blanking) */
+  blanked?: boolean;
 }
 
 export interface PitchMatcherOptions {
@@ -51,16 +55,17 @@ const DEFAULT_REATTACK_RMS_RATIO = 1.6;
 /**
  * Stateful pitch-matching state machine with:
  * - RMS noise gate & clarity threshold filtering
+ * - Speaker echo blanking rejection
  * - Consecutive-frame debouncing (default 3 frames ≈ 90ms)
  * - Transient decaying 2nd-octave harmonic bridging
  * - Sustain-tail cooldown lock preventing duplicate triggers on repeated same-string steps
  */
 export class PitchMatcher {
   private targetString: GuzhengString;
-  private readonly minClarity: number;
-  private readonly minRms: number;
-  private readonly toleranceCents: number;
-  private readonly requiredFrames: number;
+  private minClarity: number;
+  private minRms: number;
+  private toleranceCents: number;
+  private requiredFrames: number;
   private readonly reattackRmsRatio: number;
   private readonly allowOctaveHarmonicBridge: boolean;
 
@@ -83,6 +88,15 @@ export class PitchMatcher {
     this.requiredFrames = options.requiredConsecutiveFrames ?? DEFAULT_REQUIRED_FRAMES;
     this.reattackRmsRatio = options.reattackRmsRatio ?? DEFAULT_REATTACK_RMS_RATIO;
     this.allowOctaveHarmonicBridge = options.allowOctaveHarmonicBridge ?? true;
+  }
+
+  updateOptions(options: Partial<Omit<PitchMatcherOptions, 'targetStringNum'>>): void {
+    if (options.minClarity !== undefined) this.minClarity = options.minClarity;
+    if (options.minRms !== undefined) this.minRms = options.minRms;
+    if (options.toleranceCents !== undefined) this.toleranceCents = options.toleranceCents;
+    if (options.requiredConsecutiveFrames !== undefined) {
+      this.requiredFrames = options.requiredConsecutiveFrames;
+    }
   }
 
   getTargetString(): GuzhengString {
@@ -120,6 +134,20 @@ export class PitchMatcher {
   }
 
   processFrame(frame: PitchFrame): PitchMatchResult {
+    if (frame.blanked) {
+      this.resetStreak();
+      return {
+        status: 'ignored_noise',
+        targetStringNum: this.targetString.num,
+        consecutiveFrames: 0,
+        requiredFrames: this.requiredFrames,
+        cents: null,
+        detectedString: null,
+        usedHarmonicBridge: false,
+        confirmed: false,
+      };
+    }
+
     const rmsValid = Number.isFinite(frame.rms) && frame.rms >= this.minRms;
     if (!rmsValid) {
       this.resetStreak();

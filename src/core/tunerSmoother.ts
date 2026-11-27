@@ -16,6 +16,7 @@ export interface TunerSmootherOptions {
 
 export interface SmoothedTunerReading {
   string: GuzhengString;
+  frequency: number;
   cents: number;
   absCents: number;
   status: TunerStatus;
@@ -28,8 +29,8 @@ export interface SmoothedTunerReading {
  * Supports automatic string recognition or locking onto a specific string.
  */
 export class TunerSmoother {
-  private readonly minClarity: number;
-  private readonly minRms: number;
+  private minClarity: number;
+  private minRms: number;
   private readonly windowSize: number;
 
   private lockedStringNum: number | null = null;
@@ -40,6 +41,11 @@ export class TunerSmoother {
     this.minClarity = options?.minClarity ?? 0.82;
     this.minRms = options?.minRms ?? 0.015;
     this.windowSize = options?.windowSize ?? 5;
+  }
+
+  updateOptions(options: Partial<Pick<TunerSmootherOptions, 'minClarity' | 'minRms'>>): void {
+    if (options.minClarity !== undefined) this.minClarity = options.minClarity;
+    if (options.minRms !== undefined) this.minRms = options.minRms;
   }
 
   setLockedString(stringNum: number | null): void {
@@ -61,6 +67,7 @@ export class TunerSmoother {
 
   processFrame(frame: PitchFrame): SmoothedTunerReading | null {
     if (
+      frame.blanked ||
       !Number.isFinite(frame.rms) ||
       frame.rms < this.minRms ||
       !Number.isFinite(frame.clarity) ||
@@ -113,6 +120,7 @@ export class TunerSmoother {
 
     return {
       string: targetString,
+      frequency: frame.frequency,
       cents: smoothedCents,
       absCents,
       status,

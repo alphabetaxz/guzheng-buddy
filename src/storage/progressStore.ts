@@ -17,6 +17,7 @@ export interface UserProgress {
   completedLevelIds: string[];
   unlockedStickerIds: string[];
   muted: boolean;
+  micPreset?: StoredMicPreset;
 }
 
 export const PROGRESS_STORAGE_KEY = 'guzheng_buddy_progress_v1';
@@ -101,7 +102,12 @@ const LEVEL_STICKER_REWARDS: Record<string, string[]> = {
   'level-2-wake-snake': ['snake', 'tuo-master'],
   'level-3-cat-koala': ['cat', 'koala'],
   'level-4-pentatonic-zoo': ['rabbit', 'swan', 'cat', 'snake', 'koala', 'zoo-champion'],
+  'song-twinkle-star': ['star-master'],
+  'song-two-tigers': ['cat', 'rabbit'],
+  'song-jasmine': ['swan', 'zoo-champion'],
 };
+
+export type StoredMicPreset = 'sensitive' | 'normal' | 'noisy';
 
 function resolveDefaultStorage(): StorageLike | null {
   try {
@@ -136,7 +142,7 @@ export class ProgressStore {
       const raw = this.storage.getItem(PROGRESS_STORAGE_KEY);
       if (!raw) return createInitialProgress();
       const parsed = JSON.parse(raw) as Partial<UserProgress>;
-      return {
+      const base: UserProgress = {
         totalStars: typeof parsed.totalStars === 'number' && parsed.totalStars >= 0 ? parsed.totalStars : 0,
         completedLevelIds: Array.isArray(parsed.completedLevelIds)
           ? parsed.completedLevelIds.filter((x): x is string => typeof x === 'string')
@@ -146,6 +152,14 @@ export class ProgressStore {
           : [],
         muted: Boolean(parsed.muted),
       };
+      if (
+        parsed.micPreset === 'sensitive' ||
+        parsed.micPreset === 'normal' ||
+        parsed.micPreset === 'noisy'
+      ) {
+        base.micPreset = parsed.micPreset;
+      }
+      return base;
     } catch {
       return createInitialProgress();
     }
@@ -161,12 +175,26 @@ export class ProgressStore {
   }
 
   getProgress(): UserProgress {
-    return {
+    const res: UserProgress = {
       totalStars: this.progress.totalStars,
       completedLevelIds: [...this.progress.completedLevelIds],
       unlockedStickerIds: [...this.progress.unlockedStickerIds],
       muted: this.progress.muted,
     };
+    if (this.progress.micPreset) {
+      res.micPreset = this.progress.micPreset;
+    }
+    return res;
+  }
+
+  getMicPreset(): StoredMicPreset {
+    return this.progress.micPreset ?? 'normal';
+  }
+
+  setMicPreset(preset: StoredMicPreset): UserProgress {
+    this.progress.micPreset = preset;
+    this.save();
+    return this.getProgress();
   }
 
   addStars(delta: number, stickerIds: string[] = []): UserProgress {
